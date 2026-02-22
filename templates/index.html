@@ -75,10 +75,21 @@
             font-weight: bold;
         }
         
+        .chart-row {
+            display: flex;
+            flex-direction: column;
+            gap: 2px; /* Small gap between charts */
+        }
         #chart-container {
             width: 100%;
-            height: 500px;
-            margin-bottom: 20px;
+            height: 450px; /* Taller main chart */
+            position: relative;
+        }
+        .indicator-container {
+            width: 100%;
+            height: 120px; /* Compact indicators */
+            position: relative;
+            border-top: 1px solid #2B2B43; /* Visual separator */
         }
         
         .signals-section {
@@ -174,12 +185,26 @@
             <label style="margin-right: 15px;"><input type="checkbox" id="toggle-debug" onchange="document.getElementById('debug-log').style.display = this.checked ? 'block' : 'none'"> 调试日志</label>
         </div>
 
-        <div id="chart-container"></div>
+        <!-- Chart Wrapper -->
+        <div class="chart-row">
+            <div id="chart-container">
+                <!-- Legend for Main Chart -->
+                <div style="position: absolute; top: 10px; left: 10px; z-index: 10; font-size: 14px; font-weight: bold; pointer-events: none;">
+                    XAU/USD <span style="font-size: 12px; font-weight: normal; color: #999;">1H</span>
+                </div>
+            </div>
+            
+            <div id="macd-container" class="indicator-container">
+                <div style="position: absolute; top: 5px; left: 10px; z-index: 10; font-size: 12px; color: #787b86; pointer-events: none;">MACD (12, 26, 9)</div>
+            </div>
+            
+            <div id="rsi-container" class="indicator-container">
+                <div style="position: absolute; top: 5px; left: 10px; z-index: 10; font-size: 12px; color: #787b86; pointer-events: none;">RSI (14)</div>
+            </div>
+        </div>
+
         <!-- Tooltip for markers -->
         <div id="marker-tooltip" style="position: absolute; display: none; background: rgba(0,0,0,0.8); color: white; padding: 5px; border-radius: 4px; pointer-events: none; z-index: 100; font-size: 12px; border: 1px solid #555;"></div>
-        
-        <div id="macd-container" style="width: 100%; height: 200px; margin-bottom: 20px;"></div>
-        <div id="rsi-container" style="width: 100%; height: 150px; margin-bottom: 20px;"></div>
         
         <div class="signals-section">
             <h3>交易信号 & AI 标记</h3>
@@ -274,7 +299,7 @@
                 // Main Chart
                 chart = LightweightCharts.createChart(chartContainer, {
                     width: chartContainer.clientWidth,
-                    height: 400,
+                    height: 450,
                     layout: {
                         background: { color: '#1e222d' },
                         textColor: '#d1d4dc',
@@ -337,7 +362,7 @@
                     // MACD Chart
                     macdChart = LightweightCharts.createChart(macdContainer, {
                         width: macdContainer.clientWidth,
-                        height: 200,
+                        height: 120,
                         layout: {
                             background: { color: '#1e222d' },
                             textColor: '#d1d4dc',
@@ -347,9 +372,7 @@
                             horzLines: { color: '#2B2B43' },
                         },
                         timeScale: {
-                            borderColor: 'rgba(197, 203, 206, 0.8)',
-                            timeVisible: true,
-                            secondsVisible: false,
+                            visible: false,
                         },
                     });
 
@@ -373,7 +396,7 @@
                     // RSI Chart
                     rsiChart = LightweightCharts.createChart(rsiContainer, {
                         width: rsiContainer.clientWidth,
-                        height: 150,
+                        height: 120,
                         layout: {
                             background: { color: '#1e222d' },
                             textColor: '#d1d4dc',
@@ -383,9 +406,7 @@
                             horzLines: { color: '#2B2B43' },
                         },
                         timeScale: {
-                            borderColor: 'rgba(197, 203, 206, 0.8)',
-                            timeVisible: true,
-                            secondsVisible: false,
+                            visible: false,
                         },
                         rightPriceScale: {
                             scaleMargins: {
@@ -419,11 +440,27 @@
                     });
                 }
 
+                if(macdChart) {
+                    // Disable scroll/scale on indicators so they just follow main chart
+                    macdChart.timeScale().applyOptions({
+                        scrollVisible: false,
+                        scaleMargins: { top: 0, bottom: 0 },
+                    });
+                }
+                if(rsiChart) {
+                     rsiChart.timeScale().applyOptions({
+                        scrollVisible: false,
+                        scaleMargins: { top: 0, bottom: 0 },
+                    });
+                }
+
                 // Sync Charts Time Scale
                 chart.timeScale().subscribeVisibleTimeRangeChange(timeRange => {
                     if(macdChart) macdChart.timeScale().setVisibleRange(timeRange);
                     if(rsiChart) rsiChart.timeScale().setVisibleRange(timeRange);
                 });
+                // We don't need to sync back from indicators since their time scales are hidden/not interactive
+                /*
                 if(macdChart) {
                     macdChart.timeScale().subscribeVisibleTimeRangeChange(timeRange => {
                         if(chart) chart.timeScale().setVisibleRange(timeRange);
@@ -436,20 +473,21 @@
                         if(macdChart) macdChart.timeScale().setVisibleRange(timeRange);
                     });
                 }
+                */
 
                 // Sync Crosshair (Mouse Line) & Tooltip
                 chart.subscribeCrosshairMove(param => {
                     const tooltip = document.getElementById('marker-tooltip');
                     
                     if (!param.point || !param.time || param.point.x < 0 || param.point.x > chartContainer.clientWidth || param.point.y < 0 || param.point.y > chartContainer.clientHeight) {
-                        if(macdChart) macdChart.clearCrosshairPosition();
-                        if(rsiChart) rsiChart.clearCrosshairPosition();
-                        tooltip.style.display = 'none';
-                        return;
-                    }
-                    // Sync to MACD & RSI chart
-                    if(macdChart) macdChart.setCrosshairPosition(NaN, param.time, macdLineSeries);
-                    if(rsiChart) rsiChart.setCrosshairPosition(NaN, param.time, rsiSeries);
+                            if(macdChart) macdChart.clearCrosshairPosition();
+                            if(rsiChart) rsiChart.clearCrosshairPosition();
+                            tooltip.style.display = 'none';
+                            return;
+                        }
+                        // Sync to MACD & RSI chart
+                        if(macdChart) macdChart.setCrosshairPosition(param.point.x, param.time, macdLineSeries);
+                        if(rsiChart) rsiChart.setCrosshairPosition(param.point.x, param.time, rsiSeries);
 
                     // Check for markers at this time
                     if (currentMarkers && currentMarkers.length > 0) {
@@ -473,8 +511,8 @@
                             return;
                         }
                         // Sync to Main chart & RSI
-                        if(chart) chart.setCrosshairPosition(NaN, param.time, candleSeries);
-                        if(rsiChart) rsiChart.setCrosshairPosition(NaN, param.time, rsiSeries);
+                        if(chart) chart.setCrosshairPosition(param.point.x, param.time, candleSeries);
+                        if(rsiChart) rsiChart.setCrosshairPosition(param.point.x, param.time, rsiSeries);
                     });
                 }
 
@@ -486,8 +524,8 @@
                             return;
                         }
                         // Sync to Main chart & MACD
-                        if(chart) chart.setCrosshairPosition(NaN, param.time, candleSeries);
-                        if(macdChart) macdChart.setCrosshairPosition(NaN, param.time, macdLineSeries);
+                        if(chart) chart.setCrosshairPosition(param.point.x, param.time, candleSeries);
+                        if(macdChart) macdChart.setCrosshairPosition(param.point.x, param.time, macdLineSeries);
                     });
                 }
 
