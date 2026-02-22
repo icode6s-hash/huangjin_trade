@@ -1,0 +1,799 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>黄金交易助手</title>
+    <!-- Use local version -->
+    <script src="/static/js/lightweight-charts.standalone.production.js"></script>
+    <style>
+        body {
+            background-color: #1e222d;
+            color: #d1d4dc;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            margin: 0;
+            padding: 0;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+        
+        /* Time Interval Toolbar */
+        .toolbar {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+            background-color: #2a2e39;
+            padding: 10px;
+            border-radius: 8px;
+            flex-wrap: wrap;
+        }
+        .time-btn {
+            background-color: transparent;
+            color: #d1d4dc;
+            border: 1px solid #787b86;
+            padding: 5px 15px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: all 0.2s;
+        }
+        .time-btn:hover {
+            background-color: #363a45;
+            color: white;
+        }
+        .time-btn.active {
+            background-color: #2962ff;
+            color: white;
+            border-color: #2962ff;
+        }
+
+        .price-display {
+            font-size: 36px;
+            font-weight: bold;
+        }
+        .price-up { color: #ef5350; }
+        .price-down { color: #26a69a; }
+        
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 10px;
+            font-size: 14px;
+            color: #787b86;
+        }
+        .stat-item span {
+            color: #d1d4dc;
+            font-weight: bold;
+        }
+        
+        #chart-container {
+            width: 100%;
+            height: 500px;
+            margin-bottom: 20px;
+        }
+        
+        .signals-section {
+            background-color: #2a2e39;
+            padding: 15px;
+            border-radius: 8px;
+            margin-top: 20px;
+            /* Make signals scrollable if list is long */
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .signal-card {
+            padding: 10px;
+            margin-bottom: 10px;
+            border-left: 4px solid #787b86;
+            background: #363a45;
+        }
+        .signal-buy { border-left-color: #26a69a; }
+        .signal-sell { border-left-color: #ef5350; }
+        .signal-info { border-left-color: #2962ff; }
+        
+        .buy-btn {
+            background-color: #26a69a;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            font-weight: bold;
+            cursor: pointer;
+            width: 48%;
+        }
+        .sell-btn {
+            background-color: #ef5350;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            font-weight: bold;
+            cursor: pointer;
+            width: 48%;
+        }
+        .action-buttons {
+            display: flex;
+            justify-content: space-between;
+            margin-top: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Debug Console -->
+        <div id="debug-log" style="display: none; background: #000; color: #0f0; padding: 10px; font-family: monospace; font-size: 12px; margin-bottom: 10px; border: 1px solid #333; height: 100px; overflow-y: scroll;">
+            <div>> 调试日志已启动...</div>
+        </div>
+
+        <div class="header">
+            <div>
+                <h1>现货黄金 (XAU/USD)</h1>
+                <div class="price-display" id="current-price">加载中...</div>
+                <div style="font-size: 14px; margin-top: 5px;" id="price-change">--</div>
+            </div>
+            <div class="stats">
+                <div class="stat-item">最高: <span id="high-price">--</span></div>
+                <div class="stat-item">最低: <span id="low-price">--</span></div>
+                <div class="stat-item">开盘: <span id="open-price">--</span></div>
+                <div class="stat-item">成交量: <span id="volume">--</span></div>
+            </div>
+        </div>
+
+        <div class="toolbar">
+            <button class="time-btn" onclick="changeInterval('1m', this)">分时</button>
+            <button class="time-btn" onclick="changeInterval('1d', this)">多日</button>
+            <button class="time-btn" onclick="changeInterval('1m', this)">1分</button>
+            <button class="time-btn" onclick="changeInterval('5m', this)">5分</button>
+            <button class="time-btn active" onclick="changeInterval('1h', this)">1小时</button>
+            <button class="time-btn" onclick="changeInterval('1d', this)">日线</button>
+            
+            <div style="flex: 1; text-align: right;">
+                <button class="time-btn" id="refresh-btn" onclick="manualRefresh()" style="border-color: #2962ff; color: #2962ff;">
+                    <span style="font-size: 16px;">↻</span> 刷新
+                </button>
+            </div>
+        </div>
+
+        <!-- Indicator Toggles -->
+        <div style="margin-bottom: 15px; color: #d1d4dc;">
+            <label style="margin-right: 15px;"><input type="checkbox" id="toggle-ma" checked onchange="toggleSeries()"> SMA 50 均线</label>
+            <label style="margin-right: 15px;"><input type="checkbox" id="toggle-bb" checked onchange="toggleSeries()"> 布林带</label>
+            <label style="margin-right: 15px;"><input type="checkbox" id="toggle-trend" checked onchange="toggleSeries()"> 趋势线 (ZigZag)</label>
+            <label style="margin-right: 15px;"><input type="checkbox" id="toggle-markers" checked onchange="toggleSeries()"> 买卖信号标记</label>
+            <label style="margin-right: 15px;"><input type="checkbox" id="toggle-macd" checked onchange="toggleMACD()"> MACD 指标</label>
+            <label style="margin-right: 15px;"><input type="checkbox" id="toggle-rsi" checked onchange="toggleRSI()"> RSI 指标</label>
+            <label style="margin-right: 15px;"><input type="checkbox" id="toggle-debug" onchange="document.getElementById('debug-log').style.display = this.checked ? 'block' : 'none'"> 调试日志</label>
+        </div>
+
+        <div id="chart-container"></div>
+        <!-- Tooltip for markers -->
+        <div id="marker-tooltip" style="position: absolute; display: none; background: rgba(0,0,0,0.8); color: white; padding: 5px; border-radius: 4px; pointer-events: none; z-index: 100; font-size: 12px; border: 1px solid #555;"></div>
+        
+        <div id="macd-container" style="width: 100%; height: 200px; margin-bottom: 20px;"></div>
+        <div id="rsi-container" style="width: 100%; height: 150px; margin-bottom: 20px;"></div>
+        
+        <div class="signals-section">
+            <h3>交易信号 & AI 标记</h3>
+            <p style="color: #787b86; font-size: 12px;">图表标记: <span style="color: #26a69a">▲ 买入</span> | <span style="color: #ef5350">▼ 卖出</span> | <span style="color: #e91e63">● 顶(阻力)</span> | <span style="color: #9c27b0">● 底(支撑)</span></p>
+            <div id="signals-list">
+                <div class="signal-card signal-info">正在分析市场数据...</div>
+            </div>
+        </div>
+
+        <div class="action-buttons">
+            <button class="buy-btn">买入</button>
+            <button class="sell-btn">卖出</button>
+        </div>
+    </div>
+
+    <script>
+        function log(msg) {
+            const logEl = document.getElementById('debug-log');
+            const div = document.createElement('div');
+            div.innerText = `> ${msg}`;
+            logEl.appendChild(div);
+            logEl.scrollTop = logEl.scrollHeight;
+            console.log(msg);
+        }
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+             // Ensure we only init once
+             initCharts();
+             updateData();
+              
+             // Auto-refresh every 60 seconds
+             setInterval(updateData, 60000);
+        });
+
+        // Global variables
+        // Make sure to wait for DOM for these assignments
+        let chartContainer;
+        let macdContainer;
+        let rsiContainer;
+        let chart;
+        let macdChart;
+        let rsiChart;
+        let candleSeries;
+        let smaSeries;
+        let bbUpperSeries;
+        let bbMiddleSeries;
+        let bbLowerSeries;
+        let zigzagSeries; // New series for Trend
+        let macdLineSeries;
+        let signalLineSeries;
+        let histogramSeries;
+        let rsiSeries;
+        let rsiUpperLine;
+        let rsiLowerLine;
+
+        function initCharts() {
+             // Assign DOM elements inside function
+             chartContainer = document.getElementById('chart-container');
+             macdContainer = document.getElementById('macd-container');
+             rsiContainer = document.getElementById('rsi-container');
+
+             if (!chartContainer || !macdContainer || !rsiContainer) {
+                log("错误: 找不到图表容器!");
+                return;
+             }
+
+             // Check if chart variable is already assigned a chart instance
+             if (chart) {
+                 log("图表已初始化，跳过.");
+                 return;
+             }
+             
+             // Double check DOM content
+             // Only clear if we suspect they are dirty, but since we have the chart check above, 
+             // we should trust that if chart is null, we need to init.
+             // BUT, if the page was reloaded or something weird happened, we might need to clear.
+             // Let's clear ONLY if they have children AND chart is null.
+             
+             if (chartContainer.children.length > 0) {
+                 log("检测到图表容器非空，清空容器重置.");
+                 chartContainer.innerHTML = '';
+             }
+             if (macdContainer.children.length > 0) {
+                 macdContainer.innerHTML = '';
+             }
+             if (rsiContainer.children.length > 0) {
+                 rsiContainer.innerHTML = '';
+             }
+
+             try {
+                // Main Chart
+                chart = LightweightCharts.createChart(chartContainer, {
+                    width: chartContainer.clientWidth,
+                    height: 400,
+                    layout: {
+                        background: { color: '#1e222d' },
+                        textColor: '#d1d4dc',
+                    },
+                    grid: {
+                        vertLines: { color: '#2B2B43' },
+                        horzLines: { color: '#2B2B43' },
+                    },
+                    crosshair: {
+                        mode: LightweightCharts.CrosshairMode.Normal,
+                    },
+                    rightPriceScale: {
+                        borderColor: 'rgba(197, 203, 206, 0.8)',
+                    },
+                    timeScale: {
+                        borderColor: 'rgba(197, 203, 206, 0.8)',
+                        timeVisible: true,
+                        secondsVisible: false,
+                    },
+                });
+
+                candleSeries = chart.addCandlestickSeries({
+                    upColor: '#ef5350', 
+                    downColor: '#26a69a', 
+                    borderUpColor: '#ef5350',
+                    borderDownColor: '#26a69a',
+                    wickUpColor: '#ef5350',
+                    wickDownColor: '#26a69a',
+                });
+
+                smaSeries = chart.addLineSeries({
+                    color: '#2962ff',
+                    lineWidth: 2,
+                });
+
+                // Add Bollinger Bands
+                bbUpperSeries = chart.addLineSeries({
+                    color: 'rgba(4, 111, 232, 0.4)',
+                    lineWidth: 1,
+                });
+                bbMiddleSeries = chart.addLineSeries({
+                    color: 'rgba(4, 111, 232, 0.4)',
+                    lineWidth: 1,
+                    lineStyle: 2, // Dashed
+                });
+                bbLowerSeries = chart.addLineSeries({
+                    color: 'rgba(4, 111, 232, 0.4)',
+                    lineWidth: 1,
+                });
+
+                // ZigZag Trend Line
+                zigzagSeries = chart.addLineSeries({
+                    color: '#ffeb3b', // Yellow for Trend
+                    lineWidth: 1,
+                    lineStyle: 2, // Dashed
+                });
+                
+                // Initialize MACD Chart if container exists and is empty (which we ensured)
+                if (macdContainer) {
+                    // MACD Chart
+                    macdChart = LightweightCharts.createChart(macdContainer, {
+                        width: macdContainer.clientWidth,
+                        height: 200,
+                        layout: {
+                            background: { color: '#1e222d' },
+                            textColor: '#d1d4dc',
+                        },
+                        grid: {
+                            vertLines: { color: '#2B2B43' },
+                            horzLines: { color: '#2B2B43' },
+                        },
+                        timeScale: {
+                            borderColor: 'rgba(197, 203, 206, 0.8)',
+                            timeVisible: true,
+                            secondsVisible: false,
+                        },
+                    });
+
+                    histogramSeries = macdChart.addHistogramSeries({
+                        color: '#26a69a',
+                    });
+                    
+                    macdLineSeries = macdChart.addLineSeries({
+                        color: '#2962ff', // Blue
+                        lineWidth: 2,
+                    });
+                    
+                    signalLineSeries = macdChart.addLineSeries({
+                        color: '#ff6d00', // Orange
+                        lineWidth: 2,
+                    });
+                }
+                
+                // Initialize RSI Chart if container exists
+                if (rsiContainer) {
+                    // RSI Chart
+                    rsiChart = LightweightCharts.createChart(rsiContainer, {
+                        width: rsiContainer.clientWidth,
+                        height: 150,
+                        layout: {
+                            background: { color: '#1e222d' },
+                            textColor: '#d1d4dc',
+                        },
+                        grid: {
+                            vertLines: { color: '#2B2B43' },
+                            horzLines: { color: '#2B2B43' },
+                        },
+                        timeScale: {
+                            borderColor: 'rgba(197, 203, 206, 0.8)',
+                            timeVisible: true,
+                            secondsVisible: false,
+                        },
+                        rightPriceScale: {
+                            scaleMargins: {
+                                top: 0.1,
+                                bottom: 0.1,
+                            },
+                        },
+                    });
+
+                    rsiSeries = rsiChart.addLineSeries({
+                        color: '#9c27b0', // Purple
+                        lineWidth: 2,
+                    });
+                    
+                    rsiSeries.createPriceLine({
+                        price: 70,
+                        color: '#ef5350',
+                        lineWidth: 1,
+                        lineStyle: 2, // Dashed
+                        axisLabelVisible: true,
+                        title: '超买 (70)',
+                    });
+                    
+                    rsiSeries.createPriceLine({
+                        price: 30,
+                        color: '#26a69a',
+                        lineWidth: 1,
+                        lineStyle: 2, // Dashed
+                        axisLabelVisible: true,
+                        title: '超卖 (30)',
+                    });
+                }
+
+                // Sync Charts Time Scale
+                chart.timeScale().subscribeVisibleTimeRangeChange(timeRange => {
+                    if(macdChart) macdChart.timeScale().setVisibleRange(timeRange);
+                    if(rsiChart) rsiChart.timeScale().setVisibleRange(timeRange);
+                });
+                if(macdChart) {
+                    macdChart.timeScale().subscribeVisibleTimeRangeChange(timeRange => {
+                        if(chart) chart.timeScale().setVisibleRange(timeRange);
+                        if(rsiChart) rsiChart.timeScale().setVisibleRange(timeRange);
+                    });
+                }
+                if(rsiChart) {
+                    rsiChart.timeScale().subscribeVisibleTimeRangeChange(timeRange => {
+                        if(chart) chart.timeScale().setVisibleRange(timeRange);
+                        if(macdChart) macdChart.timeScale().setVisibleRange(timeRange);
+                    });
+                }
+
+                // Sync Crosshair (Mouse Line) & Tooltip
+                chart.subscribeCrosshairMove(param => {
+                    const tooltip = document.getElementById('marker-tooltip');
+                    
+                    if (!param.point || !param.time || param.point.x < 0 || param.point.x > chartContainer.clientWidth || param.point.y < 0 || param.point.y > chartContainer.clientHeight) {
+                        if(macdChart) macdChart.clearCrosshairPosition();
+                        if(rsiChart) rsiChart.clearCrosshairPosition();
+                        tooltip.style.display = 'none';
+                        return;
+                    }
+                    // Sync to MACD & RSI chart
+                    if(macdChart) macdChart.setCrosshairPosition(NaN, param.time, macdLineSeries);
+                    if(rsiChart) rsiChart.setCrosshairPosition(NaN, param.time, rsiSeries);
+
+                    // Check for markers at this time
+                    if (currentMarkers && currentMarkers.length > 0) {
+                        const marker = currentMarkers.find(m => m.time === param.time);
+                        if (marker && marker.reason) {
+                            tooltip.style.display = 'block';
+                            tooltip.style.left = (param.point.x + chartContainer.getBoundingClientRect().left + window.scrollX + 10) + 'px';
+                            tooltip.style.top = (param.point.y + chartContainer.getBoundingClientRect().top + window.scrollY + 10) + 'px';
+                            tooltip.innerHTML = `<strong>${marker.text}</strong><br>${marker.reason}`;
+                        } else {
+                            tooltip.style.display = 'none';
+                        }
+                    }
+                });
+
+                if(macdChart) {
+                    macdChart.subscribeCrosshairMove(param => {
+                        if (!param.point || !param.time || param.point.x < 0 || param.point.x > macdContainer.clientWidth || param.point.y < 0 || param.point.y > macdContainer.clientHeight) {
+                            if(chart) chart.clearCrosshairPosition();
+                            if(rsiChart) rsiChart.clearCrosshairPosition();
+                            return;
+                        }
+                        // Sync to Main chart & RSI
+                        if(chart) chart.setCrosshairPosition(NaN, param.time, candleSeries);
+                        if(rsiChart) rsiChart.setCrosshairPosition(NaN, param.time, rsiSeries);
+                    });
+                }
+
+                if(rsiChart) {
+                    rsiChart.subscribeCrosshairMove(param => {
+                        if (!param.point || !param.time || param.point.x < 0 || param.point.x > rsiContainer.clientWidth || param.point.y < 0 || param.point.y > rsiContainer.clientHeight) {
+                            if(chart) chart.clearCrosshairPosition();
+                            if(macdChart) macdChart.clearCrosshairPosition();
+                            return;
+                        }
+                        // Sync to Main chart & MACD
+                        if(chart) chart.setCrosshairPosition(NaN, param.time, candleSeries);
+                        if(macdChart) macdChart.setCrosshairPosition(NaN, param.time, macdLineSeries);
+                    });
+                }
+
+                log("图表初始化完成.");
+            } catch (e) {
+                log("初始化图表错误: " + e.message);
+            }
+        }
+
+        function toggleSeries() {
+            const showMA = document.getElementById('toggle-ma').checked;
+            const showBB = document.getElementById('toggle-bb').checked;
+            const showTrend = document.getElementById('toggle-trend').checked;
+            const showMarkers = document.getElementById('toggle-markers').checked;
+
+            if(smaSeries) smaSeries.applyOptions({ visible: showMA });
+            
+            if(bbUpperSeries) bbUpperSeries.applyOptions({ visible: showBB });
+            if(bbMiddleSeries) bbMiddleSeries.applyOptions({ visible: showBB });
+            if(bbLowerSeries) bbLowerSeries.applyOptions({ visible: showBB });
+            
+            if(zigzagSeries) zigzagSeries.applyOptions({ visible: showTrend });
+            
+            // For markers, we just toggle visibility of the series markers
+            // But LightweightCharts doesn't have 'visible' for markers separately, they are part of series.
+            // So we re-set them based on checkbox.
+            if(candleSeries) {
+                if(showMarkers) {
+                    if(currentMarkers) candleSeries.setMarkers(currentMarkers);
+                } else {
+                    candleSeries.setMarkers([]);
+                }
+            }
+        }
+
+        function toggleMACD() {
+            const showMACD = document.getElementById('toggle-macd').checked;
+            const macdContainer = document.getElementById('macd-container');
+            if(showMACD) {
+                macdContainer.style.display = 'block';
+            } else {
+                macdContainer.style.display = 'none';
+            }
+        }
+
+        function toggleRSI() {
+            const showRSI = document.getElementById('toggle-rsi').checked;
+            const rsiContainer = document.getElementById('rsi-container');
+            if(showRSI) {
+                rsiContainer.style.display = 'block';
+            } else {
+                rsiContainer.style.display = 'none';
+            }
+        }
+
+        let currentInterval = '1h';
+        let currentMarkers = [];
+
+        function changeInterval(interval, btn) {
+            // Update active button
+            document.querySelectorAll('.time-btn').forEach(b => b.classList.remove('active'));
+            if(btn) btn.classList.add('active');
+            else {
+                 // Find button by interval if btn not passed - Simple fallback
+                 const buttons = document.querySelectorAll('.time-btn');
+                 if (interval === '1h') {
+                    // Find the 1小时 button text
+                    buttons.forEach(b => { if(b.innerText.includes('1小时')) b.classList.add('active'); });
+                 }
+            }
+
+            currentInterval = interval;
+            log(`切换到周期: ${interval}`);
+            updateData();
+        }
+
+        function manualRefresh() {
+             const btn = document.getElementById('refresh-btn');
+             if(btn) {
+                 btn.innerHTML = '<span style="font-size: 16px;">⌛</span> 加载中...';
+                 btn.disabled = true;
+             }
+             updateData();
+        }
+
+        function updateData() {
+            log(`正在获取 /api/data?interval=${currentInterval}...`);
+            
+            fetch(`/api/data?interval=${currentInterval}`)
+                .then(response => {
+                    if (!response.ok) {
+                        throw new Error(`HTTP error! status: ${response.status}`);
+                    }
+                    return response.json();
+                })
+                .then(data => {
+                    if (data.error) {
+                        log("API 错误: " + data.error);
+                        document.getElementById('current-price').innerText = "Error";
+                        return;
+                    }
+
+                    log(`收到 ${data.chart_data.length} 根K线. 最新收盘价: ${data.current_price}`);
+
+                    // Update Price Display
+                    const priceEl = document.getElementById('current-price');
+                    
+                    let displayPrice = data.current_price;
+                    let sourceLabel = "";
+                    
+                    if (data.official_price) {
+                        displayPrice = data.official_price;
+                        sourceLabel = '<span style="font-size: 14px; color: #787b86; margin-left: 10px;">(国际现货)</span>';
+                    } else {
+                        sourceLabel = '<span style="font-size: 14px; color: #787b86; margin-left: 10px;">(GC=F 期货)</span>';
+                    }
+                    
+                    priceEl.innerHTML = parseFloat(displayPrice).toFixed(2) + sourceLabel;
+                    priceEl.className = `price-display ${data.change_percent >= 0 ? 'price-up' : 'price-down'}`;
+                    
+                    document.getElementById('price-change').innerText = 
+                        `${data.change_percent >= 0 ? '+' : ''}${data.change_percent.toFixed(2)}% (24h)`;
+                    document.getElementById('price-change').style.color = 
+                        data.change_percent >= 0 ? '#ef5350' : '#26a69a';
+
+                    document.getElementById('high-price').innerText = parseFloat(data.high).toFixed(2);
+                    document.getElementById('low-price').innerText = parseFloat(data.low).toFixed(2);
+                    document.getElementById('open-price').innerText = parseFloat(data.open).toFixed(2);
+                    if (data.chart_data && data.chart_data.length > 0) {
+                        document.getElementById('volume').innerText = parseFloat(data.volume || data.chart_data[data.chart_data.length-1].volume).toFixed(0);
+                    }
+                    
+                    try {
+                        // Update Chart
+                        const candleData = data.chart_data.map(d => ({
+                            time: d.time,
+                            open: d.open,
+                            high: d.high,
+                            low: d.low,
+                            close: d.close
+                        }));
+                        candleSeries.setData(candleData);
+
+                        const smaData = data.chart_data
+                            .filter(d => d.sma50 !== null)
+                            .map(d => ({
+                                time: d.time,
+                                value: d.sma50
+                            }));
+                        smaSeries.setData(smaData);
+                        
+                        // Update Bollinger Bands
+                        if (data.chart_data && data.chart_data.length > 0) {
+                            const bbUpperData = data.chart_data
+                                .filter(d => d.bb_upper !== null)
+                                .map(d => ({ time: d.time, value: d.bb_upper }));
+                            bbUpperSeries.setData(bbUpperData);
+
+                            const bbMiddleData = data.chart_data
+                                .filter(d => d.bb_middle !== null)
+                                .map(d => ({ time: d.time, value: d.bb_middle }));
+                            bbMiddleSeries.setData(bbMiddleData);
+
+                            const bbLowerData = data.chart_data
+                                .filter(d => d.bb_lower !== null)
+                                .map(d => ({ time: d.time, value: d.bb_lower }));
+                            bbLowerSeries.setData(bbLowerData);
+                        }
+
+                        // Update ZigZag
+                        if (data.zigzag_data && data.zigzag_data.length > 0) {
+                            const zigzagData = data.zigzag_data.map(d => ({
+                                time: d.time,
+                                value: d.price
+                            }));
+                            zigzagSeries.setData(zigzagData);
+                        }
+
+                        // Update MACD
+                        const macdData = data.chart_data.filter(d => d.macd !== null).map(d => ({
+                            time: d.time,
+                            value: d.macd
+                        }));
+                        if (macdLineSeries) macdLineSeries.setData(macdData);
+
+                        const signalData = data.chart_data.filter(d => d.macd_signal !== null).map(d => ({
+                            time: d.time,
+                            value: d.macd_signal
+                        }));
+                        if (signalLineSeries) signalLineSeries.setData(signalData);
+
+                        const histData = data.chart_data.filter(d => d.macd_hist !== null).map(d => ({
+                            time: d.time,
+                            value: d.macd_hist,
+                            color: d.macd_hist >= 0 ? '#26a69a' : '#ef5350'
+                        }));
+                        if (histogramSeries) histogramSeries.setData(histData);
+                        
+                        // Update RSI
+                        const rsiData = data.chart_data.filter(d => d.rsi !== null).map(d => ({
+                            time: d.time,
+                            value: d.rsi
+                        }));
+                        if (rsiSeries) rsiSeries.setData(rsiData);
+
+                        // Set Markers
+                        if (data.markers && data.markers.length > 0) {
+                            currentMarkers = data.markers; // Save for tooltip
+                            
+                            // Only set if toggle is checked
+                            if(document.getElementById('toggle-markers').checked) {
+                                candleSeries.setMarkers(data.markers);
+                            }
+                            log(`设置 ${data.markers.length} 个买卖标记.`);
+                            
+                            // Optional: Alert on new signal
+                            if (data.markers.length > 0) {
+                                const lastMarker = data.markers[data.markers.length - 1];
+                                const lastTime = lastMarker.time;
+                                const currentTime = Math.floor(Date.now() / 1000);
+                                if (currentTime - lastTime < 7200) { // If signal within last 2 hours
+                                    log(`最新信号: ${lastMarker.text}`);
+                                }
+                            }
+                        } else {
+                            log("未设置标记 (范围内无 MACD 交叉).");
+                            candleSeries.setMarkers([]);
+                            currentMarkers = [];
+                        }
+                    } catch (e) {
+                        log("更新图表数据错误: " + e.message);
+                    }
+
+                    // Update Signals
+                    const signalsList = document.getElementById('signals-list');
+                    signalsList.innerHTML = '';
+                    
+                    if (data.signals.length === 0) {
+                        signalsList.innerHTML = '<div class="signal-card signal-info">当前无强烈信号.</div>';
+                    } else {
+                        data.signals.forEach(signal => {
+                            const div = document.createElement('div');
+                            div.className = `signal-card signal-${signal.type}`;
+                            
+                            let headerText = '市场信息';
+                            let headerColor = '#2962ff'; // Info Blue
+                            
+                            if(signal.type === 'buy') {
+                                headerText = '买入信号';
+                                headerColor = '#26a69a'; // Green
+                            } else if(signal.type === 'sell') {
+                                headerText = '卖出信号';
+                                headerColor = '#ef5350'; // Red
+                            }
+                            
+                            // Map Strength to Chinese
+                            let strengthText = signal.strength;
+                            if(signal.strength === 'High') strengthText = '高';
+                            if(signal.strength === 'Medium') strengthText = '中';
+                            if(signal.strength === 'Strong') strengthText = '强';
+
+                            div.innerHTML = `
+                                <div style="font-weight: bold; display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;">
+                                    <span style="color: ${headerColor}; font-size: 14px;">${headerText}</span>
+                                    <span style="background: #444; padding: 2px 6px; border-radius: 4px; font-size: 11px; color: #ccc;">强度: ${strengthText}</span>
+                                </div>
+                                <div style="color: #d1d4dc; font-size: 13px;">${signal.msg}</div>
+                            `;
+                            signalsList.appendChild(div);
+                        });
+                    }
+                    log("界面更新成功.");
+                })
+                .catch(err => {
+                    log('获取数据错误: ' + err.message);
+                    console.error('Error fetching data:', err);
+                })
+                .finally(() => {
+                    const btn = document.getElementById('refresh-btn');
+                    if(btn) {
+                        btn.innerHTML = '<span style="font-size: 16px;">↻</span> 刷新';
+                        btn.disabled = false;
+                    }
+                });
+        }
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+             // Ensure we only init once
+             initCharts();
+             updateData();
+              
+             // Auto-refresh every 60 seconds
+             setInterval(updateData, 60000);
+        });
+
+        // Handle resize
+        window.addEventListener('resize', () => {
+            if (chart && chartContainer) {
+                chart.applyOptions({ width: chartContainer.clientWidth });
+            }
+            if (macdChart && macdContainer) {
+                macdChart.applyOptions({ width: macdContainer.clientWidth });
+            }
+            if (rsiChart && rsiContainer) {
+                rsiChart.applyOptions({ width: rsiContainer.clientWidth });
+            }
+        });
+    </script>
